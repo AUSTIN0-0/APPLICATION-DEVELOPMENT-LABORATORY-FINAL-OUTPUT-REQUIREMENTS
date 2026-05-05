@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MMDA Traffic Incident Analytics</title>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Leaflet.js — free interactive maps, no API key -->
+<link  rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Google Fonts -->
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loadingState">
+  <div class="spinner"></div>
+  <div class="load-text">Loading data.json…</div>
+</div>
+
+<!-- ERROR -->
+<div id="errorState">
+  <div class="err-icon">⚠️</div>
+  <div class="err-title">Could not load data.json</div>
+  <div class="err-msg">
+    Make sure <code>data.json</code> is in the same folder and you're running a local server.<br><br>
+    Run: <code>python -m http.server 8080</code><br>
+    then open: <code>http://localhost:8080</code>
+  </div>
+  <button class="retry-btn" onclick="loadData()">↺ Retry</button>
+</div>
+
+<div class="ambient a1"></div>
+<div class="ambient a2"></div>
+
+<div class="shell" id="dashboard" style="display:none">
+
+  <!-- HEADER -->
+  <header>
+    <div>
+      <div class="badge">MMDA Dataset · NCR</div>
+      <h1>Metro Manila <span>Traffic</span><br>Incident Analytics</h1>
+    </div>
+    <div class="hm">
+      <strong id="dateRange">—</strong>
+      MMDA Traffic Engineering Center<br>
+      <span class="upd"><span class="upd-dot"></span> Last loaded: <span id="lastLoaded">—</span></span>
+    </div>
+  </header>
+
+  <!-- KPI CARDS -->
+  <div class="kpi-row">
+    <div class="kpi">
+      <div class="ki">📋</div><div class="kl">Total Records</div>
+      <div class="kv" id="kTotal">—</div><div class="ks">incidents logged</div>
+    </div>
+    <div class="kpi">
+      <div class="ki">🛣</div><div class="kl">Avg. Lanes Blocked</div>
+      <div class="kv" id="kAvg">—</div><div class="ks">per incident</div>
+    </div>
+    <div class="kpi">
+      <div class="ki">⚠️</div><div class="kl">Max Lanes Blocked</div>
+      <div class="kv" id="kMax">—</div><div class="ks">peak severity</div>
+    </div>
+  </div>
+  <!-- ════════════════════════════════════════
+     PART 4: AI / SDK INTEGRATION PANEL
+     Add this block AFTER the rt-section div
+     and BEFORE the toolbar/filters div in index.html
+════════════════════════════════════════ -->
+
+<div class="ai-section">
+
+  <div class="ai-header">
+    <div class="ai-title-row">
+      <span class="ai-badge"><span class="ai-dot"></span>AI</span>
+      <span class="ai-title">AI-Powered Traffic Insight</span>
+      <span class="rt-tag">Groq · LLaMA 3 · Free API</span>
+    </div>
+    <div class="ai-meta">
+      Powered by <code>Groq API</code> (free tier) · Model: <code>llama-3.1-8b-instant</code> ·
+      Sends real dataset metrics → returns natural-language business analysis
+      <span id="aiStatusBadge" class="api-status" style="margin-left:12px">
+        <span class="status-dot grey"></span> Groq llama-3.1-8b-instant · Ready
+      </span>
+    </div>
+  </div>
+
+  <!-- GENERATE BUTTON -->
+  <div class="ai-generate-row">
+    <button class="ai-generate-btn" onclick="generateAIInsight()" id="aiGenerateBtn">
+      ✦ Generate AI Insight from Dataset
+    </button>
+    <span class="ai-hint">Analyzes all 17,312 records — city breakdown, incident types, peak days</span>
+  </div>
+
+  <!-- PANEL BODY -->
+  <div class="ai-panel" id="aiInsightPanel">
+
+    <!-- LOADING STATE -->
+    <div id="aiLoading" style="display:none" class="ai-loading-state">
+      <div class="ai-spinner"></div>
+      <div class="ai-loading-text">
+        <strong>LLaMA 3 is analyzing your dataset…</strong><br>
+        <span>Sending 17,312 incident records to Groq API · llama-3.1-8b-instant</span>
+      </div>
+    </div>
+
+    <!-- ERROR STATE -->
+    <div id="aiError" style="display:none" class="ai-error-state"></div>
+
+    <!-- RESULT -->
+    <div id="aiResult" style="display:none" class="ai-result-text"></div>
+
+    <!-- MULTI-TURN Q&A (shown after first insight) -->
+    <div id="aiQAPanel" style="display:none" class="ai-qa-panel">
+      <div class="ai-qa-label">
+        <span>💬</span> Ask a follow-up question about the data
+      </div>
+      <div id="aiChatHistory" class="ai-chat-history"></div>
+      <div class="ai-input-row">
+        <input
+          type="text"
+          id="aiFollowUpInput"
+          class="ai-input"
+          placeholder="e.g. Which city needs the most urgent intervention?"
+          onkeydown="if(event.key==='Enter') askFollowUp()"
+        />
+        <button class="ai-send-btn" onclick="askFollowUp()">Ask ↗</button>
+      </div>
+      <div class="ai-qa-examples">
+        <span class="ai-ex-label">Try:</span>
+        <button class="ai-ex-btn" onclick="document.getElementById('aiFollowUpInput').value='What time of day are incidents worst?';askFollowUp()">What time are incidents worst?</button>
+        <button class="ai-ex-btn" onclick="document.getElementById('aiFollowUpInput').value='Which incident type is most dangerous?';askFollowUp()">Most dangerous incident type?</button>
+        <button class="ai-ex-btn" onclick="document.getElementById('aiFollowUpInput').value='What policy changes would reduce accidents most?';askFollowUp()">Policy recommendations?</button>
+      </div>
+    </div>
+
+  </div><!-- end ai-panel -->
+
+  <!-- WHAT WAS SENT TO THE AI — transparency -->
+  <details class="ai-prompt-details">
+    <summary>View what data was sent to the AI model</summary>
+    <div class="ai-prompt-body" id="aiPromptPreview">
+      Click "Generate AI Insight" first to see the exact prompt sent to Groq LLaMA 3.
+    </div>
+  </details>
+
+</div><!-- end ai-section -->
+
+  <!-- ══════════════════════════════════════════
+       BONUS: REAL-TIME LIVE DATA STREAM PANEL
+  ══════════════════════════════════════════ -->
+  <div class="rt-section">
+
+    <div class="rt-header">
+      <div class="rt-title-row">
+        <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+        <span class="rt-title">Real-Time Traffic &amp; Weather</span>
+        <span class="rt-tag">Phillipines</span>
+      </div>
+      <div class="rt-meta">
+        Live map via <code>Leaflet.js + OpenStreetMap</code>  ·
+        Weather via <code>Open-Meteo API</code>  ·
+        Incident markers refreshed every
+        <strong id="rtCountdown" style="color:var(--accent)">30</strong>s
+        <button class="refresh-now" id="refreshNowBtn">↺ Refresh Now</button>
+      </div>
+    </div>
+
+    <!-- MAP + WEATHER SIDE BY SIDE -->
+    <div class="rt-body">
+
+      <!-- LEFT: LIVE MAP -->
+      <div class="rt-map-col">
+        <div class="rt-group-label">
+          <span>🗺</span>
+          <span>Metro Manila — Incident Hotspot Map</span>
+          <span class="api-badge">Leaflet.js + OpenStreetMap — free, no key</span>
+        </div>
+        <div id="incidentMap"></div>
+        <div class="map-legend">
+          <span class="leg-item"><span class="leg-dot red"></span> Vehicular Accident</span>
+          <span class="leg-item"><span class="leg-dot yellow"></span> Stalled Vehicle</span>
+          <span class="leg-item"><span class="leg-dot blue"></span> Road Works</span>
+          <span class="leg-item"><span class="leg-dot orange"></span> Other</span>
+        </div>
+        <!-- Map stats bar -->
+        <div class="map-stats">
+          <div class="map-stat">
+            <span class="ms-val" id="mapMarkerCount">—</span>
+            <span class="ms-label">markers plotted</span>
+          </div>
+          <div class="map-stat">
+            <span class="ms-val" id="mapHotspot">—</span>
+            <span class="ms-label">top hotspot</span>
+          </div>
+          <div class="map-stat">
+            <span class="ms-val" id="mapLastRefresh">—</span>
+            <span class="ms-label">last refresh</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: WEATHER -->
+      <div class="rt-weather-col">
+        <div class="rt-group-label">
+          <span>🌤</span>
+          <span>Metro Manila Weather</span>
+          <span class="api-badge">Open-Meteo — free, no key</span>
+        </div>
+        <div class="rt-cards weather-grid" id="weatherCards">
+          <div class="rt-card loading-card"><div class="sk sk-title"></div><div class="sk sk-val"></div><div class="sk sk-sub"></div></div>
+          <div class="rt-card loading-card"><div class="sk sk-title"></div><div class="sk sk-val"></div><div class="sk sk-sub"></div></div>
+      
+          <div class="rt-card loading-card"><div class="sk sk-title"></div><div class="sk sk-val"></div><div class="sk sk-sub"></div></div>
+          <div class="rt-card loading-card"><div class="sk sk-title"></div><div class="sk sk-val"></div><div class="sk sk-sub"></div></div>
+        </div>
+
+        <!-- Weather + traffic context note -->
+        <div class="weather-note" id="weatherNote"></div>
+      </div>
+
+    </div><!-- end rt-body -->
+
+    <!-- API STATUS -->
+    <div class="api-status-row" id="apiStatusRow">
+      <div class="api-status" id="statusMap">
+        <span class="status-dot grey"></span> Leaflet Map: waiting…
+      </div>
+      <div class="api-status" id="statusOpenMeteo">
+        <span class="status-dot grey"></span> Open-Meteo: waiting…
+      </div>
+      <div class="api-status" id="statusLastUpdated" style="margin-left:auto">
+        Last update: —
+      </div>
+    </div>
+
+  </div><!-- end rt-section -->
+
+  <!-- FILTERS -->
+  <div class="toolbar">
+    <span class="sl">Incident Breakdown</span>
+    <div class="filters">
+      <div class="fw"><label>City —</label><select id="cf"></select></div>
+      <div class="fw"><label>Date From —</label><input type="date" id="dateFrom"></div>
+      <div class="fw"><label>Date To —</label><input type="date" id="dateTo"></div>
+      <button class="reset-btn" onclick="resetFilters()">↺ Reset</button>
+    </div>
+  </div>
+
+  <!-- CHARTS GRID -->
+  <div class="cg">
+    <div class="cc">
+      <div class="ct">Incidents by City</div>
+      <canvas id="cityChart" height="280"></canvas>
+    </div>
+    <div class="cc">
+      <div class="ct">Incident Category Breakdown</div>
+      <canvas id="typeChart" height="280"></canvas>
+    </div>
+    <div class="cc wide">
+      <div class="ct">Daily Incidents Over Time</div>
+      <canvas id="dateChart" height="130"></canvas>
+    </div>
+    <div class="cc wide">
+      <div class="ct">Top 10 Incident Types</div>
+      <table class="tt" id="ttable"></table>
+    </div>
+  </div>
+
+  <footer>
+    <div>MMDA Traffic Incident Analytics · NCR</div>
+    <div>
+      Charts: <span>Chart.js</span> ·
+      Map: <span>Leaflet + OpenStreetMap</span> ·
+      Weather: <span>Open-Meteo</span> ·
+      Hosted free on <span>Netlify / GitHub Pages</span>
+    </div>
+  </footer>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
